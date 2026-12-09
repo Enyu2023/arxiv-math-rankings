@@ -1,0 +1,135 @@
+name: Refresh and publish rankings
+
+on:
+  push:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * *'
+
+permissions: {}
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'schedule' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && !github.event.deleted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      checkpoint: ${{ steps.checkpoint.outputs.changed }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Restore the historical paper index
+        id: history
+        if: hashFiles('dist/data/papers/2010.json.gz') == ''
+        uses: actions/cache/restore@v5
+        with:
+          path: dist/data/papers
+          key: arxiv-historical-paper-index-v315-${{ hashFiles('scripts/build-paper-index.py', 'scripts/paper_index.py') }}
+
+      - name: Build the historical paper index
+        if: steps.history.outcome == 'success' && steps.history.outputs.cache-hit != 'true'
+        run: python scripts/build-paper-index.py
+
+      # Save the verified bootstrap before contacting the recent-records API.
+      - name: Cache the historical paper index
+        if: steps.history.outcome == 'success' && steps.history.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: dist/data/papers
+          key: ${{ steps.history.outputs.cache-primary-key }}
+
+      - name: Restore arXiv records
+        uses: actions/cache@v5
+        with:
+          path: .arxiv-cache
+          key: arxiv-paper-records-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: arxiv-paper-records-v2-${{ runner.os }}-
+
+      - name: Refresh author rankings
+        run: python scripts/refresh-arxiv-data.py --cache .arxiv-cache
+
+      # Public-repository schedules can disable after 60 days without activity.
+      # Record substantive data updates instead of timestamp-only commits.
+      - name: Check for updated paper data
+        id: checkpoint
+        if: steps.history.outcome == 'success' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          git add -- dist/data
+          if ! git diff --cached --quiet -- ':(glob)dist/data/*.json.gz' ':(glob)dist/data/papers/*.json.gz'; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload refreshed data for the checkpoint
+        if: steps.checkpoint.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: refreshed-author-data
+          path: dist/data
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  checkpoint:
+    needs: build
+    if: needs.build.outputs.checkpoint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the refreshed revision's base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download refreshed data
+        uses: actions/download-artifact@v8
+        with:
+          name: refreshed-author-data
+          path: dist/data
+
+      - name: Commit refreshed author data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- dist/data
+          git commit -m 'Refresh arXiv author rankings data'
+          git push origin "HEAD:$GITHUB_REF"
+
+  deploy:
+    needs: [build, checkpoint]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.checkpoint.result == 'success' || needs.checkpoint.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

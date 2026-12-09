@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Rank arXiv mathematics authors within any subfield over the months you choose.">
+  <meta name="theme-color" content="#101b33">
+  <title>arXiv Mathematics Author Rankings</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="masthead">
+    <header class="wrap topbar">
+      <a class="brand" href="./" aria-label="arXiv Math Observatory home"><span class="brand-mark" aria-hidden="true">∑</span> arXiv Math Observatory</a>
+      <span class="snapshot" id="snapshot-label">Observatory snapshot</span>
+    </header>
+    <div class="wrap hero">
+      <h1>Mathematics author rankings</h1>
+      <p>Choose your months and subfields to rank authors by matching arXiv preprints.</p>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <form class="filter" id="date-form" aria-label="Ranking month range">
+      <div class="filter-main">
+        <div class="control">
+          <label for="start">Start month</label>
+          <input id="start" name="start" type="month" placeholder="YYYY-MM" pattern="[0-9]{4}-[0-9]{2}" required disabled>
+        </div>
+        <div class="control">
+          <label for="end">End month</label>
+          <input id="end" name="end" type="month" placeholder="YYYY-MM" pattern="[0-9]{4}-[0-9]{2}" required disabled>
+        </div>
+        <button class="primary" id="apply" type="submit" disabled>Update rankings</button>
+      </div>
+      <div class="filter-footer">
+        <span id="coverage">Loading available months…</span>
+        <div class="presets" aria-label="Quick month ranges">
+          <button type="button" data-preset="latest" disabled>Latest month</button>
+          <button type="button" data-preset="year" disabled>Last 12 months</button>
+          <button type="button" data-preset="all" disabled>All months</button>
+        </div>
+      </div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+
+    <div class="results-meta">
+      <h2 class="period" id="period">Author rankings</h2>
+      <p class="status" id="status" role="status" aria-live="polite">Loading snapshot…</p>
+    </div>
+    <div id="comparison" aria-labelledby="period" aria-busy="true"></div>
+
+    <footer class="notes">
+      <h2>How counts work</h2>
+      <p>Both months are included. A preprint qualifies when any selected category appears in its arXiv record. Each qualifying preprint counts once for each coauthor, using its first submission month in UTC. Matching normalized display names are grouped and can represent different people.</p>
+      <div class="sources"><a href="https://www.kaggle.com/datasets/Cornell-University/arxiv">Historical arXiv metadata</a><a href="https://arxiv.org/category_taxonomy#math">arXiv category taxonomy</a><a href="https://info.arxiv.org/help/api/index.html">arXiv API</a></div>
+    </footer>
+  </main>
+  <noscript><p class="wrap error">Enable JavaScript to calculate rankings.</p></noscript>
+</body>
+</html>
